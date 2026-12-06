@@ -226,82 +226,72 @@ OUTPUT:
 ===BIP93===
 Application number: 93'
 
-Generates canonical initial codex32 strings.
+Application 93 derives one BIP93 codex32 string per valid path.
+If the threshold is 0, it derives an unshared secret.
+If the threshold is 2 through 9, it derives one initial share.
+BIP93 interpolation recovers the secret and derives additional shares from the initial shares.
 
 The derivation path format follows:
 
 <code>m/83696968'/93'/{profile}'/{payload_len}'/{threshold}'/{identifier_index}'/{share_idx}'</code>
 
-<code>{profile}</code> selects the secret-payload construction and human-readable part.
-Profile <code>0</code> uses the human-readable part <code>ms</code>.
-An unassigned <code>{profile}</code> has no application-93 output.
+<code>{profile}</code> selects the human-readable part and how the secret's payload is constructed.
+Profile <code>0</code> is assigned the human-readable part <code>ms</code> and a BIP32 master seed payload (see Master seed below).
+Other profiles are unassigned. New profiles are assigned by updating this BIP.
 
-<code>{payload_len}</code> is the number of bech32 characters in the payload and MUST be valid for the selected <code>{profile}</code>.
+<code>{payload_len}</code> is the number of bech32 characters in the payload.
+It MUST be a length allowed by the selected <code>{profile}</code>.
 
-<code>{threshold}</code> is the ordinary integer threshold, either <code>0</code>
-or <code>2</code> through <code>9</code>, not the bech32 value of its digit.
+<code>{threshold}</code> is a non-negative integer that is either equal to <code>0</code>
+or <code>2</code> through <code>9</code> inclusive.
 
-<code>{identifier_index}</code> is the reversible 20-bit serialization of the
-four-character codex32 identifier. The first character is the most significant.
+<code>{identifier_index}</code> is the 20-bit serialization of the four-character codex32 identifier <code>id</code>:
 
-Let <code>u5(c)</code> be the 5-bit value of <code>c</code>
-in the bech32 character table from BIP173.
+    identifier_index = u5(id[0]) || u5(id[1]) || u5(id[2]) || u5(id[3])
 
-<pre>
-identifier_index =
-    u5(identifier[0]) << 15 |
-    u5(identifier[1]) << 10 |
-    u5(identifier[2]) <<  5 |
-    u5(identifier[3])
-</pre>
+where <code>u5(c)</code> is the 5-bit value of character <code>c</code>
+in the bech32 character table from BIP173, and <code>||</code> denotes concatenation.
+For example, the identifier <code>secr</code> has index 550659.
+<code>{identifier_index}</code> MUST be less than <code>2^20</code>.
+To recover the identifier, split it into four 5-bit values in the same order,
+keeping leading zero values (the character <code>q</code>).
 
-<code>{identifier_index}</code> MUST be in <code>[0, 2^20)</code>.
-Decode it as exactly four 5-bit values, including leading zero values
-(the bech32 character <code>q</code>); no truncation or modular reduction is permitted.
+<code>{share_idx}</code> is an ordinal selecting the share index character from the sequence
+<code>s, a, c, d, e, f, g, h, j, k</code>, counting from <code>0</code>.
+If <code>{threshold}</code> is <code>0</code>, <code>{share_idx}</code> MUST be <code>0</code> (the secret <code>s</code>).
+Otherwise <code>{share_idx}</code> MUST be <code>1</code> through <code>{threshold}</code>,
+selecting the initial shares in the order BIP93 assigns them: <code>a</code>, <code>c</code>, <code>d</code>, and so on.
 
-<code>{share_idx}</code> is an ordinal selecting a header character:
-<code>0=s, 1=a, 2=c, 3=d, 4=e, 5=f, 6=g, 7=h, 8=j, 9=k</code>.
-It is not that character's bech32 value.
+All path segments MUST be hardened.
+Implementations MUST throw an error if a path field is outside the values above.
 
-At threshold <code>0</code>, the canonical initial basis consists of
-<code>{share_idx} = 0</code> (character <code>s</code>).
-Otherwise, for threshold <code>k</code>, the canonical initial basis consists of
-ordinals <code>1</code> through <code>k</code>, selecting the first <code>k</code> share indices in the sequence <code>a</code>,
-<code>c</code>, <code>d</code>, <code>e</code>, <code>f</code>,
-<code>g</code>, <code>h</code>, <code>j</code>, <code>k</code>.
+Every path field can be read back from the resulting codex32 string.
+So, given one share, a wallet can re-derive the other initial shares from the same root key without searching paths.
 
-All path segments MUST be hardened. Implementations MUST reject invalid thresholds,
-out-of-range identifier indices, and all threshold/share-ordinal combinations outside
-the canonical initial basis. Such paths have no application-93 output.
+To derive the codex32 string:
 
-For a fixed BIP85 root key, each valid fully specified path MUST produce exactly one
-canonical initial codex32 string.
-Each resulting string MUST correspond to exactly one valid fully specified path.
+# Seed BIP85-DRNG-SHAKE256 with the full 64 bytes of BIP85 entropy derived at the specified application-93 path.
+# Read <code>5 * payload_len</code> payload bits from the DRNG. For the secret (threshold <code>0</code>), read them as the selected <code>{profile}</code> specifies. For a share, read <code>ceil(5 * payload_len / 8)</code> bytes and keep the first <code>5 * payload_len</code> bits, most significant bit first.
+# Split the payload bits into groups of 5, most significant bit first, and translate each group to a character using the bech32 character table.
+# Form the header from the threshold digit, the four identifier characters, and the share index character.
+# Join the human-readable part, the separator <code>1</code>, the header, and the payload, and append the checksum specified by BIP93.
 
-To generate a canonical initial codex32 string,
-create a BIP85 DRNG whose seed is the derived entropy.
-The constructions below produce exactly <code>5 * payload_len</code> payload bits.
-Re-arrange these bits into groups of 5 and translate them to characters
-using the bech32 character table from BIP173.
-Assemble the output from the human-readable part selected by <code>{profile}</code>,
-the header formed by the threshold digit, the four decoded identifier characters,
-and the character selected by <code>{share_idx}</code>, and the payload.
-Generate the checksum as specified by BIP93.
-The application-93 output MUST be lowercase.
+The resulting codex32 string MUST be all lowercase.
 
 ====Master seed====
 
-Profile <code>0</code> encodes a BIP32 HD master seed
-using the BIP93 master seed format.
+Profile <code>0</code> encodes a BIP32 master seed in the BIP93 master seed format.
+<code>{payload_len}</code> MUST be one of the master seed payload lengths in BIP93: 26, 32, 39, 45, 52, or 103.
 
-Let <code>byte_len = floor(5 * payload_len / 8)</code>
+To read the payload bits of the secret,
+let <code>byte_len = floor(5 * payload_len / 8)</code>
 and <code>pad_len = (5 * payload_len) mod 8</code>.
-
-Read <code>byte_len</code> bytes from the DRNG
+Read <code>byte_len</code> bytes from the DRNG as the master seed
 and append <code>pad_len</code> zero bits.
 
 INPUT:
 * MASTER BIP32 ROOT KEY: xprv9s21ZrQH143K2LBWUUQRFXhucrQqBpKdRRxNVq2zBqsx8HVqFk2uYo8kmbaLLHRdqtQpUm98uKfu3vca1LqdGhUtyoFnCNkfmXRyPXLjbKb
+* PAYLOAD LENGTH: 26
 * HEADER: 0secrs
 * THRESHOLD: 0
 * IDENTIFIER INDEX: 550659
@@ -318,14 +308,9 @@ and <code>pad_len = 2</code>.
 
 ====Shares====
 
-For a share in the canonical initial basis,
-read <code>ceil(5 * payload_len / 8)</code> bytes from the DRNG
-and keep the first <code>5 * payload_len</code> bits, most significant bit first.
+The initial shares of one set may be derived from one BIP85 root key or from several.
 
-Additional shares are obtained by BIP93 interpolation.
-A canonical initial basis can be generated from one or multiple BIP85 root keys.
-
-The following outputs form a threshold-2 initial basis.
+The following outputs are the initial shares of a threshold-2 set.
 
 INPUT:
 * MASTER BIP32 ROOT KEY: xprv9s21ZrQH143K2LBWUUQRFXhucrQqBpKdRRxNVq2zBqsx8HVqFk2uYo8kmbaLLHRdqtQpUm98uKfu3vca1LqdGhUtyoFnCNkfmXRyPXLjbKb
@@ -622,7 +607,7 @@ BIP32, BIP39, BIP93, BIP173,
 
 ==Changelog==
 
-===2.2.0 (2026-08-20)===
+===2.2.0 (2026-12-06)===
 
 ====Added====
 
