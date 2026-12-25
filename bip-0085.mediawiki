@@ -235,7 +235,7 @@ The derivation path format follows:
 
 <code>m/83696968'/93'/{profile}'/{payload_len}'/{threshold}'/{identifier_index}'/{share_idx}'</code>
 
-<code>{profile}</code> selects the human-readable part and how the secret's payload is constructed.
+<code>{profile}</code> selects the human-readable part and the payload format.
 Profile <code>0</code> is assigned the human-readable part <code>ms</code> and a BIP32 master seed payload (see Master seed below).
 This BIP defines no other profiles.
 
@@ -271,7 +271,7 @@ So, given one share, a wallet can re-derive the other initial shares from the sa
 To derive the codex32 string:
 
 # Seed BIP85-DRNG-SHAKE256 with the full 64 bytes of BIP85 entropy derived at the specified application-93 path.
-# Read <code>5 * payload_len</code> payload bits from the DRNG. For the secret (threshold <code>0</code>), read them as the selected <code>{profile}</code> specifies. For a share, read <code>ceil(5 * payload_len / 8)</code> bytes and keep the first <code>5 * payload_len</code> bits, most significant bit first.
+# Read <code>ceil(5 * payload_len / 8)</code> bytes from the DRNG and keep the first <code>5 * payload_len</code> bits, most significant bit first, as the payload bits.
 # Split the payload bits into groups of 5, most significant bit first, and translate each group to a character using the bech32 character table.
 # Form the header from the threshold digit, the four identifier characters, and the share index character.
 # Join the human-readable part, the separator <code>1</code>, the header, and the payload, and append the checksum specified by BIP93.
@@ -283,11 +283,8 @@ The resulting codex32 string MUST be all lowercase.
 Profile <code>0</code> encodes a BIP32 master seed in the BIP93 master seed format.
 <code>{payload_len}</code> MUST be one of the master seed payload lengths in BIP93: 26, 32, 39, 45, 52, or 103.
 
-To read the payload bits of the secret,
-let <code>byte_len = floor(5 * payload_len / 8)</code>
-and <code>pad_len = (5 * payload_len) mod 8</code>.
-Read <code>byte_len</code> bytes from the DRNG as the master seed
-and append <code>pad_len</code> zero bits.
+Like shares, profile <code>0</code> secret payloads are uniformly random, but other profiles may constrain their secret payload values with rejection sampling, padding or inner checksums.
+The master seed is the BIP93 decoding of the secret's payload, which discards its last <code>(5 * payload_len) mod 8</code> bits as padding.
 
 INPUT:
 * MASTER BIP32 ROOT KEY: xprv9s21ZrQH143K2LBWUUQRFXhucrQqBpKdRRxNVq2zBqsx8HVqFk2uYo8kmbaLLHRdqtQpUm98uKfu3vca1LqdGhUtyoFnCNkfmXRyPXLjbKb
@@ -303,8 +300,21 @@ OUTPUT:
 * DERIVED MASTER SEED=6c6e3826e7079266e316bb6afc8ffda0
 * DERIVED CODEX32 SECRET=ms10secrsd3hrsfh8q7fxdcckhd40erla5qqv6k77kxuk8qk
 
-Here <code>payload_len = 26</code>, <code>byte_len = 16</code>,
-and <code>pad_len = 2</code>.
+INPUT:
+* MASTER BIP32 ROOT KEY: xprv9s21ZrQH143K2LBWUUQRFXhucrQqBpKdRRxNVq2zBqsx8HVqFk2uYo8kmbaLLHRdqtQpUm98uKfu3vca1LqdGhUtyoFnCNkfmXRyPXLjbKb
+* PAYLOAD LENGTH: 52
+* HEADER: 0secrs
+* THRESHOLD: 0
+* IDENTIFIER INDEX: 550659
+* SHARE ORDINAL: 0
+* PATH: m/83696968'/93'/0'/52'/0'/550659'/0'
+
+OUTPUT:
+* DERIVED ENTROPY=3854959cc1267991049642164ded558a41cc57a990057d4a7236d8c202bf91caaef5cdc01d496f0be0146048a17452fbea6ccaa675b6cab1b96ec68269002ade
+* DERIVED MASTER SEED=149a59b78be594f8642cbbb1d2fbc0e33bc30d84bbca451bdad280a38e771fd8
+* DERIVED CODEX32 SECRET=ms10secrszjd9ndutuk20sepvhwca977quvauxrvyh09y2x7662q28rnhrlvdz2358zkf58gr6
+
+The 2 padding bits of the first secret happen to be zero; the 4 padding bits of the second are <code>1101</code>.
 
 ====Shares====
 
